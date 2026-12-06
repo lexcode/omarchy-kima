@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "lexcode.kima",
+  "name": "Kima",
+  "version": "2.0.0",
+  "author": "lexcode",
+  "license": "MIT",
+  "description": "Your Kima music server in a bar panel: search, library, Home and Explore, queue and lyrics. Follows the Kima web app when it plays in your browser, and hands playback over between them.",
+  "kinds": ["service", "bar-widget"],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Kima",
+    "description": "Kima music: what plays here or in Kima web, search, your library, Home and Explore. Click for the panel, middle-click to play or pause, scroll to skip.",
+    "category": "Media",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "showTitle": true,
+      "maxLabelWidth": 200
+    },
+    "schema": [
+      {
+        "key": "showTitle",
+        "type": "boolean",
+        "label": "Show the song in the bar",
+        "description": "Show the playing title and artist beside the icon.",
+        "defaultValue": true
+      },
+      {
+        "key": "maxLabelWidth",
+        "type": "integer",
+        "label": "Maximum label width",
+        "description": "Longer titles scroll while playing.",
+        "min": 80,
+        "max": 600,
+        "step": 10,
+        "defaultValue": 200
+      }
+    ]
+  }
+}
