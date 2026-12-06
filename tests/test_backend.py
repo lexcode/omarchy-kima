@@ -110,6 +110,7 @@ class Redirects(unittest.TestCase):
         import http.server
         srv = http.server.HTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)  # cleanups run last first: after shutdown
         self.addCleanup(srv.shutdown)
         return "http://127.0.0.1:%d" % srv.server_port
 

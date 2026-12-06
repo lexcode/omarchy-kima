@@ -245,7 +245,8 @@ Item {
   }
 
   function onMpvGone() {
-    if (root.localPlaying || root.localCurrent) root.saveServerSoon()
+    // Saved now, not soon: from here on nothing says what mpv was playing.
+    if (root.lastActive === "local" && root.localIndex >= 0) root.saveLocal()
     root.saveAfterPosition = false
     root.localPaused = false
     root.localIndex = -1
@@ -593,10 +594,16 @@ Item {
   }
 
   function saveServer() {
-    if (root.source !== "local" || localQueue.length === 0) return
-    request("savequeue", { ids: Model.queueIds(localQueue), index: Math.max(0, localIndex), position: localPosition },
+    if (root.source === "local") saveLocal()
+  }
+
+  function saveLocal() {
+    if (localQueue.length === 0) return
+    // Taken now: by the answer, mpv may be gone and these reset.
+    var queue = localQueue, index = Math.max(0, localIndex), position = localPosition
+    request("savequeue", { ids: Model.queueIds(queue), index: index, position: position },
       function(ok) {
-        if (ok) root.server = { queue: root.localQueue, index: root.localIndex, position: root.localPosition,
+        if (ok) root.server = { queue: queue, index: index, position: position,
                                 changed: new Date().toISOString(), changedBy: Model.CLIENT }
       })
   }
@@ -744,7 +751,11 @@ Item {
   function seekRelative(delta) { seek(position + delta) }
 
   function stop() {
-    if (source === "local") send(["quit"])
+    if (source === "local") {
+      // mpv answers before it quits; onMpvGone then saves where it stopped.
+      send(["get_property", "time-pos"], root.reqPosition)
+      send(["quit"])
+    }
     else if (source === "browser") pauseBrowser()
   }
 
