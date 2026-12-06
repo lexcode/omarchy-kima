@@ -122,7 +122,6 @@ Panel {
     }
     if (it.type === "action") {
       if (it.id === "shuffleLibrary") kima.shuffleLibrary()
-      else if (it.id === "liked") push({ type: "liked", id: "liked", title: strings.t("library.liked") })
       return
     }
     push(it)

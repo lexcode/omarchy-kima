@@ -39,6 +39,22 @@ test("own mpv is never taken for the browser", () => {
   assert.ok(!M.isMpvIdentity("Chromium", ""))
 })
 
+test("pickSource: which player the widget follows", () => {
+  const base = { localPlaying: false, browserPlaying: false, lastActive: "", hasLocal: false, hasBrowser: false, hasRemote: false }
+  const cases = [
+    [{}, ""],
+    [{ hasRemote: true }, "remote"],
+    [{ localPlaying: true, hasLocal: true, browserPlaying: true, hasBrowser: true }, "local"],
+    [{ browserPlaying: true, hasBrowser: true, hasLocal: true }, "browser"],
+    [{ hasLocal: true, hasBrowser: true, lastActive: "browser" }, "browser"],
+    [{ hasLocal: true, hasBrowser: true, lastActive: "local" }, "local"],
+    [{ hasLocal: true, hasBrowser: true }, "local"],
+    [{ hasBrowser: true, lastActive: "local" }, "browser"],
+    [{ hasBrowser: true, hasRemote: true }, "browser"],
+  ]
+  for (const [s, want] of cases) assert.equal(M.pickSource({ ...base, ...s }), want, JSON.stringify(s))
+})
+
 test("formatTime", () => {
   assert.equal(M.formatTime(0), "0:00")
   assert.equal(M.formatTime(65.9), "1:05")

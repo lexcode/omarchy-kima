@@ -292,12 +292,26 @@ def api_url(cfg, endpoint, params=None):
     return "%s/rest/%s.view?%s" % (url, endpoint, urllib.parse.urlencode(query))
 
 
+class SameServer(urllib.request.HTTPRedirectHandler):
+    """urllib copies headers (the API key) to wherever a redirect points, and
+    the key is in the query too: follow redirects only on the same server."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if (old.scheme, old.netloc) != (new.scheme, new.netloc):
+            raise Fail("server redirected elsewhere (login proxy?)")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(SameServer)
+
+
 def fetch(url, limit, headers=None):
     hdrs = {"User-Agent": CLIENT}
     hdrs.update(headers or {})
     req = urllib.request.Request(url, headers=hdrs)
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+        with OPENER.open(req, timeout=TIMEOUT) as resp:
             data = resp.read(limit + 1)
             ctype = resp.headers.get("Content-Type", "")
     except urllib.error.HTTPError as e:
@@ -394,12 +408,23 @@ def entry_line(s):
     return "#EXTINF:%d,%s" % (s.get("duration") or -1, title.replace(",", " "))
 
 
+# Requests run on several threads: one play/enqueue at a time, or two quick
+# plays each start an mpv, or leave the queue file and mpv disagreeing.
+PLAYER_LOCK = threading.RLock()
+
+
 def persist_queue(queue):
-    private_dir(runtime_dir())
-    write_private(os.path.join(runtime_dir(), "queue.json"), json.dumps({"queue": queue}))
+    with PLAYER_LOCK:
+        private_dir(runtime_dir())
+        write_private(os.path.join(runtime_dir(), "queue.json"), json.dumps({"queue": queue}))
 
 
 def start_queue(cfg, queue, index):
+    with PLAYER_LOCK:
+        _start_queue(cfg, queue, index)
+
+
+def _start_queue(cfg, queue, index):
     if not queue:
         raise Fail("nothing to play")
     index = max(0, min(index, len(queue) - 1))
@@ -547,15 +572,17 @@ def cmd_artistsongs(args, cfg):
     r = call(cfg, "getArtist", id=safe_id(args.get("id"))).get("artist") or {}
     albums = items(r.get("album"), album, 60)
     albums.sort(key=lambda a: -(a.get("year") or 0))
-    found = []
-    for a in albums:
+
+    def album_songs(a):
         try:
-            body = call(cfg, "getAlbum", id=a["id"]).get("album") or {}
+            return songs((call(cfg, "getAlbum", id=a["id"]).get("album") or {}).get("song"))
         except Fail:
-            continue
-        found.extend(songs(body.get("song")))
-        if len(found) >= MAX_QUEUE:
-            break
+            return []
+
+    found = []
+    with ThreadPoolExecutor(6) as pool:
+        for part in pool.map(album_songs, albums):
+            found.extend(part)
     return {"item": artist(r), "songs": found[:MAX_QUEUE]}
 
 
@@ -805,6 +832,11 @@ def cmd_play(args, cfg):
 
 
 def cmd_enqueue(args, cfg):
+    with PLAYER_LOCK:
+        return _enqueue(args, cfg)
+
+
+def _enqueue(args, cfg):
     """Add songs after the one playing ("next") or at the end ("end")."""
     adding = queue_arg(args)
     queue = queue_arg(args, "queue")

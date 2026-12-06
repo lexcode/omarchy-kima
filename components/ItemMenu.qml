@@ -44,8 +44,8 @@ Rectangle {
     chosen(row.item.id, req)
   }
 
-  function action(id, glyph, key) {
-    return { type: "action", id: id, title: t("menu." + id), glyph: glyph, subtitle: key ? "" : "" }
+  function action(id, glyph) {
+    return { type: "action", id: id, title: t("menu." + id), glyph: glyph }
   }
 
   readonly property var actions: {
@@ -63,7 +63,7 @@ Rectangle {
       kima.starRevision
       a.push(action(kima.isStarred(it) ? "unlike" : "like", kima.isStarred(it) ? "\u{F02D5}" : "\u{F02D1}"))
     }
-    if (type === "song" && it.albumId && !(request && request.page && it.type === "album")) a.push(action("goAlbum", "\u{F0025}"))
+    if (type === "song" && it.albumId) a.push(action("goAlbum", "\u{F0025}"))
     if ((type === "song" || type === "album") && it.artistId) a.push(action("goArtist", "\u{F0803}"))
     if (collection && !(request && request.page)) a.push(action("open", "\u{F0142}"))
     if (request && request.queueIndex >= 0 && kima.source === "local" && request.queueIndex !== kima.index)

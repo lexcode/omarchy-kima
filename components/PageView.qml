@@ -33,7 +33,7 @@ Item {
   // `page` has caught up.
   function commandFor(p) {
     return p ? ({ album: "album", artist: "artist", playlist: "playlist", mix: "mix", genre: "genre", mood: "mood",
-                  discover: "discover", liked: "library", radio: "radio" })[p.type] || "" : ""
+                  discover: "discover" })[p.type] || "" : ""
   }
 
   function load() {
@@ -46,9 +46,7 @@ Item {
     expanded = ({})
     list.loading = true
     list.errorText = ""
-    var args = page.type === "liked" ? { kind: "liked" } : { id: page.id }
-    kima.request(command, args, function(ok, r, err) {
-      if (ok && page.type === "liked") r = { songs: r.items || [] }
+    kima.request(command, { id: page.id }, function(ok, r, err) {
       if (mine !== root.seq) return
       list.loading = false
       if (!ok) { list.errorText = err; return }
@@ -108,9 +106,6 @@ Item {
     if (isArtist) { kima.playItem(page, { shuffle: shuffle }); return }
     if (songs.length > 0) kima.playSongs(songs, 0, { shuffle: shuffle })
   }
-
-  // What M (the page's menu) acts on.
-  function pageItem() { return head }
 
   Item {
     id: header

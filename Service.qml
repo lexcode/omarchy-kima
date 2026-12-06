@@ -40,7 +40,6 @@ Item {
   property bool statusKnown: false
   property bool configured: false
   property string serverUrl: ""
-  property string username: ""
   property string lastError: ""
   property string notice: ""
 
@@ -49,7 +48,6 @@ Item {
       root.statusKnown = true
       root.configured = ok && r.configured === true
       root.serverUrl = ok && r.url ? String(r.url) : ""
-      root.username = ok && r.username ? String(r.username) : ""
       if (done) done(root.configured)
     })
   }
@@ -59,7 +57,6 @@ Item {
       if (ok) {
         root.configured = true
         root.serverUrl = String(r.url || "")
-        root.username = String(r.username || "")
         root.lastError = ""
         root.refreshServer(true)
       }
@@ -126,14 +123,20 @@ Item {
     }
     onRunningChanged: {
       if (running) return
+      var started = ready
       ready = false
       // Whatever was asked and not answered is answered now, as a failure.
+      var err = started ? "helper stopped" : "helper did not start"
       var pending = root.callbacks
       root.callbacks = ({})
       for (var id in pending) {
-        try { pending[id](false, {}, "helper stopped") } catch (e) {}
+        try { pending[id](false, {}, err) } catch (e) {}
       }
-      if (root.outbox.length > 0) running = true
+      if (root.outbox.length === 0) return
+      // Restarted only after a run that started: a python3 that cannot run
+      // would otherwise be retried in a tight loop.
+      if (started) running = true
+      else { root.outbox = []; root.lastError = err }
     }
     stdout: SplitParser {
       splitMarker: "\n"
@@ -153,9 +156,10 @@ Item {
     if (coverPaths[key] !== undefined) { cb(coverPaths[key]); return }
     if (coverWaiters[key]) { coverWaiters[key].push(cb); return }
     coverWaiters[key] = [cb]
-    request("cover", { id: id, size: size }, function(ok, r) {
+    request("cover", { id: id, size: size }, function(ok, r, err) {
       var url = ok && r.path ? "file://" + String(r.path) : ""
-      root.coverPaths[key] = url
+      // A network failure is asked again next time; "no cover" is final.
+      if (ok || err === "no cover") root.coverPaths[key] = url
       var waiting = root.coverWaiters[key] || []
       delete root.coverWaiters[key]
       for (var i = 0; i < waiting.length; i++) {
@@ -254,6 +258,7 @@ Item {
     if (!msg || typeof msg !== "object") return
     if (msg.request_id === root.reqPosition) {
       if (typeof msg.data === "number" && isFinite(msg.data)) root.localPosition = msg.data
+      if (root.saveAfterPosition) { root.saveAfterPosition = false; root.saveServer() }
       return
     }
     if (msg.event === "property-change") {
@@ -342,14 +347,7 @@ Item {
 
   function loadSongs(item, cb) {
     var cmd = { album: "album", playlist: "playlist", mix: "mix", artist: "artistsongs", genre: "genre",
-                mood: "mood", discover: "discover", radio: "radio" }[item.type]
-    if (item.type === "liked") {
-      request("library", { kind: "liked" }, function(ok, r, err) {
-        if (!ok) { root.say(err); return }
-        cb(r.items || [])
-      })
-      return
-    }
+                mood: "mood", discover: "discover" }[item.type]
     if (!cmd) { cb([]); return }
     request(cmd, { id: item.id }, function(ok, r, err) {
       if (!ok) { root.say(err); return }
@@ -450,6 +448,9 @@ Item {
   property var browserTrack: null
   property real browserPosition: 0
   readonly property bool browserPlaying: !!browserPlayer && browserPlayer.isPlaying === true
+  readonly property bool browserMatched: !!browserTrack
+  property double browserMatchedMs: 0
+  readonly property int followUnmatchedMs: 8000
 
   // A song shown by a player that is not in the server's queue yet is looked
   // up again a few times: the web player saves its queue a moment after a
@@ -473,9 +474,11 @@ Item {
       var m = Model.matchSong(p.trackTitle, p.trackArtist, known)
       if (m) {
         if (!best || (p.isPlaying && !best.isPlaying)) { best = p; bestTrack = m }
-      } else if (p === root.browserPlayer) {
+      } else if (p === root.browserPlayer && Date.now() - root.browserMatchedMs < root.followUnmatchedMs) {
         // The Kima tab moved to a song the server has not heard of yet: keep
-        // following it while that song is looked up.
+        // following it for a few seconds while that song is looked up. Not
+        // longer: a browser has one MPRIS player for all its tabs, so this
+        // may as well be a video in another tab.
         if (!best) { best = p; bestTrack = null }
         unknown = p
       } else if (p.isPlaying && !unknown) {
@@ -484,6 +487,11 @@ Item {
     }
     root.browserPlayer = best
     root.browserTrack = bestTrack
+    if (bestTrack) root.browserMatchedMs = Date.now()
+    else if (best) {
+      forgetTimer.interval = Math.max(50, root.followUnmatchedMs - (Date.now() - root.browserMatchedMs) + 50)
+      forgetTimer.restart()
+    }
     if (best) root.browserPosition = best.position || 0
 
     var key = unknown ? playerKey(unknown) : ""
@@ -513,6 +521,9 @@ Item {
     interval: 150
     onTriggered: root.scanPlayers()
   }
+
+  // Ends following an unmatched browser song when its few seconds are up.
+  Timer { id: forgetTimer; onTriggered: root.scanPlayers() }
 
   onMprisPlayersChanged: scanTimer.restart()
 
@@ -564,6 +575,16 @@ Item {
     if (root.source === "local") saveTimer.restart()
   }
 
+  // mpv is asked where it is first; the reply, in handleMpv, saves. With the
+  // panel closed nothing else asks, and localPosition is stale.
+  property bool saveAfterPosition: false
+
+  function saveServerWithPosition() {
+    if (!mpv.connected) { saveServer(); return }
+    saveAfterPosition = true
+    send(["get_property", "time-pos"], root.reqPosition)
+  }
+
   function saveServer() {
     if (root.source !== "local" || localQueue.length === 0) return
     request("savequeue", { ids: Model.queueIds(localQueue), index: Math.max(0, localIndex), position: localPosition },
@@ -573,16 +594,13 @@ Item {
       })
   }
 
-  Timer { id: saveTimer; interval: 2000; onTriggered: root.saveServer() }
+  Timer { id: saveTimer; interval: 2000; onTriggered: root.saveServerWithPosition() }
 
   Timer {
     interval: 45000
     repeat: true
     running: root.localPlaying
-    onTriggered: {
-      root.send(["get_property", "time-pos"], root.reqPosition)
-      Qt.callLater(root.saveServer)
-    }
+    onTriggered: root.saveServerWithPosition()
   }
 
   // Takes over what Kima plays elsewhere: the server's queue, from the song
@@ -614,22 +632,22 @@ Item {
   property string lastActive: ""
 
   onLocalPlayingChanged: if (localPlaying) { lastActive = "local"; pauseBrowser() }
-  onBrowserPlayingChanged: {
-    if (!browserPlaying) return
+
+  // Kima web takes over only once its song is found in the server's queue:
+  // a YouTube video in the same browser must not pause the music here.
+  function browserTakeover() {
+    if (!browserPlaying || !browserMatched) return
     lastActive = "browser"
     if (localPlaying) send(["set_property", "pause", true])
   }
+  onBrowserPlayingChanged: browserTakeover()
+  onBrowserMatchedChanged: browserTakeover()
 
-  readonly property string source: {
-    if (localPlaying) return "local"
-    if (browserPlaying) return "browser"
-    if (lastActive === "local" && localCurrent) return "local"
-    if (lastActive === "browser" && browserPlayer) return "browser"
-    if (localCurrent) return "local"
-    if (browserPlayer) return "browser"
-    if (server && server.index >= 0 && server.queue && server.queue.length > 0) return "remote"
-    return ""
-  }
+  readonly property string source: Model.pickSource({
+    localPlaying: localPlaying, browserPlaying: browserPlaying, lastActive: lastActive,
+    hasLocal: localCurrent !== null, hasBrowser: !!browserPlayer,
+    hasRemote: !!server && server.index >= 0 && !!server.queue && server.queue.length > 0
+  })
 
   readonly property var current: {
     if (source === "local") return localCurrent

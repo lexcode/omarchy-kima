@@ -79,7 +79,7 @@ Item {
   // Liked songs reload when a song is liked or unliked anywhere.
   Connections {
     target: root.kima
-    function onStarToggled() { if (root.loaded.liked) root.store("liked", { items: root.loaded.liked.items, more: false, at: 0 }) }
+    function onStarToggled() { if (root.loaded.liked) root.load("liked", true) }
   }
 
   readonly property var rows: {

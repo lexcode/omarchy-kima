@@ -53,8 +53,6 @@
   "kind.genre": "Genre",
   "kind.mood": "Mood mix",
   "kind.discover": "Weekly picks",
-  "kind.liked": "Liked songs",
-  "kind.radio": "Radio",
 
   "count.songs": { "one": "%1 song", "other": "%1 songs" },
   "count.albums": { "one": "%1 album", "other": "%1 albums" },

@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -99,6 +100,83 @@ class SaveQueue(unittest.TestCase):
         with mock.patch.object(kima, "call") as call:
             kima.cmd_savequeue({"ids": ["ok1", "../bad", "ok2"], "index": 1}, ("https://m", "u", "k"))
         self.assertEqual(call.call_args.kwargs["id"], ["ok1", "ok2"])
+
+
+class Redirects(unittest.TestCase):
+    """The key is in a header and the query: it must not follow a redirect
+    to another host (a login proxy)."""
+
+    def serve(self, handler):
+        import http.server
+        srv = http.server.HTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        return "http://127.0.0.1:%d" % srv.server_port
+
+    def test_other_host_is_refused_same_host_is_followed(self):
+        import http.server
+        seen = []
+
+        class Other(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.headers.get("X-API-Key"))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *a):
+                pass
+
+        other = self.serve(Other)
+
+        class Kima(Other):
+            def do_GET(self):
+                if self.path.startswith("/away"):
+                    self.send_response(302)
+                    self.send_header("Location", other + "/login?redirect_url=" + self.path)
+                    self.end_headers()
+                elif self.path.startswith("/here"):
+                    self.send_response(302)
+                    self.send_header("Location", "/ok")
+                    self.end_headers()
+                else:
+                    super().do_GET()
+
+        kima_url = self.serve(Kima)
+        with self.assertRaises(kima.Fail):
+            kima.fetch(kima_url + "/away?apiKey=secret", 100, {"X-API-Key": "secret"})
+        self.assertEqual(seen, [])
+        data, _ = kima.fetch(kima_url + "/here", 100, {"X-API-Key": "secret"})
+        self.assertEqual(data, b"{}")
+
+
+class Player(unittest.TestCase):
+    def test_two_quick_plays_start_one_mpv(self):
+        started = []
+        song = {"type": "song", "id": "s1", "title": "T", "artist": "A", "duration": 1}
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": d}), \
+                mock.patch.object(kima, "mpv_alive", side_effect=lambda: threading.Event().wait(0.05) or bool(started)), \
+                mock.patch.object(kima, "mpv_command"), \
+                mock.patch.object(kima.subprocess, "Popen", side_effect=lambda *a, **k: started.append(1)):
+            threads = [threading.Thread(target=kima.start_queue, args=(("https://m", "u", "k"), [song], 0))
+                       for _ in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual(len(started), 1)
+
+    def test_artist_songs_keep_album_order(self):
+        def call(_cfg, endpoint, **p):
+            if endpoint == "getArtist":
+                return {"artist": {"id": "ar", "name": "X", "album": [
+                    {"id": "old", "name": "Old", "year": 1990}, {"id": "new", "name": "New", "year": 2020}]}}
+            return {"album": {"song": [{"id": p["id"] + "1", "title": "a"}, {"id": p["id"] + "2", "title": "b"}]}}
+
+        with mock.patch.object(kima, "call", side_effect=call):
+            r = kima.cmd_artistsongs({"id": "ar"}, ("https://m", "u", "k"))
+        self.assertEqual([s["id"] for s in r["songs"]], ["new1", "new2", "old1", "old2"])
 
 
 class Worker(unittest.TestCase):

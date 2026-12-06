@@ -48,6 +48,21 @@ function indexOfId(songs, id) {
   return -1
 }
 
+// Which player the widget follows: "local" (mpv), "browser" (Kima web),
+// "remote" (only the server's saved queue) or "". What plays wins; then the
+// one used last; then whichever has a song.
+// s: { localPlaying, browserPlaying, lastActive, hasLocal, hasBrowser, hasRemote }
+function pickSource(s) {
+  if (s.localPlaying) return "local"
+  if (s.browserPlaying) return "browser"
+  if (s.lastActive === "local" && s.hasLocal) return "local"
+  if (s.lastActive === "browser" && s.hasBrowser) return "browser"
+  if (s.hasLocal) return "local"
+  if (s.hasBrowser) return "browser"
+  if (s.hasRemote) return "remote"
+  return ""
+}
+
 // m:ss or h:mm:ss, never negative.
 function formatTime(seconds) {
   var s = Math.max(0, Math.floor(Number(seconds) || 0))
@@ -206,7 +221,7 @@ function keyAction(text) {
 }
 
 if (typeof module !== "undefined") module.exports = {
-  isMpvIdentity: isMpvIdentity, fold: fold, matchSong: matchSong, indexOfId: indexOfId,
+  isMpvIdentity: isMpvIdentity, fold: fold, matchSong: matchSong, indexOfId: indexOfId, pickSource: pickSource,
   formatTime: formatTime, clamp: clamp, lyricIndex: lyricIndex, sectionRows: sectionRows,
   withKey: withKey, songsAround: songsAround,
   itemRows: itemRows, isSelectable: isSelectable, stepCursor: stepCursor,
