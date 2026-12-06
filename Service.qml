@@ -246,6 +246,7 @@ Item {
 
   function onMpvGone() {
     if (root.localPlaying || root.localCurrent) root.saveServerSoon()
+    root.saveAfterPosition = false
     root.localPaused = false
     root.localIndex = -1
     root.localPosition = 0
@@ -449,7 +450,9 @@ Item {
   property real browserPosition: 0
   readonly property bool browserPlaying: !!browserPlayer && browserPlayer.isPlaying === true
   readonly property bool browserMatched: !!browserTrack
-  property double browserMatchedMs: 0
+  // When the followed browser player moved to a song the server does not
+  // know; 0 while its song is known.
+  property double browserUnmatchedMs: 0
   readonly property int followUnmatchedMs: 8000
 
   // A song shown by a player that is not in the server's queue yet is looked
@@ -474,7 +477,8 @@ Item {
       var m = Model.matchSong(p.trackTitle, p.trackArtist, known)
       if (m) {
         if (!best || (p.isPlaying && !best.isPlaying)) { best = p; bestTrack = m }
-      } else if (p === root.browserPlayer && Date.now() - root.browserMatchedMs < root.followUnmatchedMs) {
+      } else if (p === root.browserPlayer
+                 && (!root.browserUnmatchedMs || Date.now() - root.browserUnmatchedMs < root.followUnmatchedMs)) {
         // The Kima tab moved to a song the server has not heard of yet: keep
         // following it for a few seconds while that song is looked up. Not
         // longer: a browser has one MPRIS player for all its tabs, so this
@@ -487,10 +491,13 @@ Item {
     }
     root.browserPlayer = best
     root.browserTrack = bestTrack
-    if (bestTrack) root.browserMatchedMs = Date.now()
-    else if (best) {
-      forgetTimer.interval = Math.max(50, root.followUnmatchedMs - (Date.now() - root.browserMatchedMs) + 50)
+    if (best && !bestTrack) {
+      if (!root.browserUnmatchedMs) root.browserUnmatchedMs = Date.now()
+      forgetTimer.interval = Math.max(50, root.followUnmatchedMs - (Date.now() - root.browserUnmatchedMs) + 50)
       forgetTimer.restart()
+    } else {
+      root.browserUnmatchedMs = 0
+      forgetTimer.stop()
     }
     if (best) root.browserPosition = best.position || 0
 
