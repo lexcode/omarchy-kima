@@ -121,8 +121,8 @@ Item {
       coverId: root.head && root.head.cover ? String(root.head.cover) : ""
       fetchSize: 512
       round: root.isArtist
-      glyph: ({ album: "\u{F0025}", artist: "\u{F0803}", playlist: "\u{F0CB8}", mix: "\u{F0E7C}", genre: "\u{F0A08}",
-                mood: "\u{F0785}", discover: "\u{F0E2C}" })[root.page ? root.page.type : ""] || "\u{F0387}"
+      glyph: ({ album: "\u{F0025}", artist: "\u{F0803}", playlist: "\u{F0CB8}", mix: "\u{F0333}", genre: "\u{F04FC}",
+                mood: "\u{F0785}", discover: "\u{F018C}" })[root.page ? root.page.type : ""] || "\u{F0387}"
     }
 
     Column {
