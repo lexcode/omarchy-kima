@@ -31,8 +31,8 @@ Item {
   function n(value) { return Commons.I18n.formatNumber(value) }
 
   readonly property string glyph: item && item.glyph ? String(item.glyph) : ({
-    song: "\u{F0387}", album: "\u{F0025}", artist: "\u{F0803}", playlist: "\u{F0CB8}", mix: "\u{F0E7C}",
-    genre: "\u{F0A08}", mood: "\u{F0785}", discover: "\u{F0E2C}", liked: "\u{F02D1}", radio: "\u{F0439}",
+    song: "\u{F0387}", album: "\u{F0025}", artist: "\u{F0803}", playlist: "\u{F0CB8}", mix: "\u{F0333}",
+    genre: "\u{F04FC}", mood: "\u{F0785}", discover: "\u{F018C}", liked: "\u{F02D1}", radio: "\u{F0439}",
     action: "\u{F049F}"
   })[type] || "\u{F0387}"
 

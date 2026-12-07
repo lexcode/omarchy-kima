@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1
+
+- Mix, genre and discover rows show a music, tag and compass icon instead of a baby face, a pirate and a video file.
+- mpv no longer lingers as a zombie process after a queue ends.
+
 ## 2.0.0
 
 - A full panel in place of the popup card: Now, Search, Library, Home and Explore, with album, artist, playlist, mix, genre and mood pages, a row menu and keyboard control.
